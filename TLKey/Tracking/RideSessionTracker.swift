@@ -517,7 +517,8 @@ final class RideSessionTracker: NSObject, ObservableObject {
             store.updateRideAddresses(id: rideId, startAddress: startAddr, endAddress: endAddr)
 
             if store.preferences.notifyOnParkingRecorded && !isMerged {
-                NotificationService.shared.sendParkingRecordedNotification(record: notifyRecord)
+                let spotName = store.matchedFrequentSpot(for: notifyRecord)?.name
+                NotificationService.shared.sendParkingRecordedNotification(record: notifyRecord, matchedSpotName: spotName)
             }
             registerGeofenceAroundLatestParking()
 
@@ -584,7 +585,8 @@ final class RideSessionTracker: NSObject, ObservableObject {
         let outcome = store.addParkingRecord(candidate)
 
         if case .inserted(let rec) = outcome, store.preferences.notifyOnParkingRecorded, trigger != .manualPin {
-            NotificationService.shared.sendParkingRecordedNotification(record: rec)
+            let spotName = store.matchedFrequentSpot(for: rec)?.name
+            NotificationService.shared.sendParkingRecordedNotification(record: rec, matchedSpotName: spotName)
         }
         switch outcome {
         case .inserted(let rec):

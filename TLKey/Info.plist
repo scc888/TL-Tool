@@ -54,6 +54,8 @@
 	<string>请选择“始终允许”，以便手机锁屏揣在口袋里刷NFC骑车和关车离开时，也能在后台自动记录骑行轨迹与每次停放位置。</string>
 	<key>NSMotionUsageDescription</key>
 	<string>用于识别骑行与下车步行切换动作，在关车离开时精准锁定停稳车那一刻的停车位置。</string>
+	<key>NSCameraUsageDescription</key>
+	<string>用于在陌生商圈或地库停好车后随手拍一张车位周边实景照，方便回来快速找车。</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>

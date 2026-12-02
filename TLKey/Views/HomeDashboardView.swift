@@ -306,32 +306,83 @@ struct HomeDashboardView: View {
                 }
                 .buttonStyle(.plain)
 
-                VStack(alignment: .leading, spacing: 6) {
-                    HStack(alignment: .top) {
-                        Text(latest.displayAddress)
-                            .font(.subheadline.weight(.semibold))
-                        Spacer()
-                        Button("写备注") {
-                            selectedParkingDetail = latest
+                let matchedSpot = store.matchedFrequentSpot(for: latest)
+
+                Button {
+                    selectedParkingDetail = latest
+                } label: {
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack(alignment: .center, spacing: 8) {
+                            if let spot = matchedSpot {
+                                Label(spot.name, systemImage: spot.icon)
+                                    .font(.subheadline.weight(.bold))
+                                    .foregroundStyle(.primary)
+                                Text("常停熟地")
+                                    .font(.system(size: 10, weight: .semibold))
+                                    .padding(.horizontal, 6)
+                                    .padding(.vertical, 2)
+                                    .background(Color.accentColor.opacity(0.14), in: Capsule())
+                                    .foregroundStyle(Color.accentColor)
+                            } else {
+                                Text(latest.displayAddress)
+                                    .font(.subheadline.weight(.semibold))
+                                    .foregroundStyle(.primary)
+                                    .multilineTextAlignment(.leading)
+                            }
+                            Spacer()
+                            Image(systemName: "chevron.right")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(.tertiary)
                         }
-                        .font(.caption.weight(.semibold))
+
+                        if matchedSpot != nil {
+                            Text(latest.displayAddress)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                        }
+
+                        HStack(spacing: 8) {
+                            Label(latest.trigger.title, systemImage: latest.trigger.badgeIcon)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                            Text("·")
+                                .foregroundStyle(.secondary)
+                            Text(latest.timestamp.formatted(date: .abbreviated, time: .shortened))
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+
+                        if latest.hasPhoto || !latest.quickTags.isEmpty || !latest.note.isEmpty {
+                            HStack(spacing: 6) {
+                                if latest.hasPhoto {
+                                    Label("实景照", systemImage: "camera.fill")
+                                        .font(.caption2.weight(.semibold))
+                                        .padding(.horizontal, 7)
+                                        .padding(.vertical, 2)
+                                        .background(Color.orange.opacity(0.14), in: Capsule())
+                                        .foregroundStyle(.orange)
+                                }
+                                ForEach(latest.quickTags.prefix(3), id: \.self) { tag in
+                                    Text(tag)
+                                        .font(.caption2.weight(.medium))
+                                        .padding(.horizontal, 7)
+                                        .padding(.vertical, 2)
+                                        .background(Color(.tertiarySystemFill), in: Capsule())
+                                        .foregroundStyle(.secondary)
+                                }
+                                if !latest.note.isEmpty {
+                                    Text(latest.note)
+                                        .font(.caption2.weight(.medium))
+                                        .foregroundStyle(.secondary)
+                                        .lineLimit(1)
+                                }
+                            }
+                        }
                     }
-                    HStack(spacing: 8) {
-                        Label(latest.trigger.title, systemImage: latest.trigger.badgeIcon)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                        Text("·")
-                            .foregroundStyle(.secondary)
-                        Text(latest.timestamp.formatted(date: .abbreviated, time: .shortened))
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                    if !latest.note.isEmpty {
-                        Text("备注：\(latest.note)")
-                            .font(.caption.weight(.medium))
-                            .foregroundStyle(.orange)
-                    }
+                    .contentShape(Rectangle())
                 }
+                .buttonStyle(.plain)
 
                 HStack(spacing: 10) {
                     Button {

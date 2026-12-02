@@ -12,6 +12,7 @@ final class LocalStore: ObservableObject {
     @Published private(set) var vehicles: [Vehicle] = []
     @Published private(set) var activeVehicleId: String?
     @Published private(set) var parkingRecords: [ParkingRecord] = []
+    @Published private(set) var frequentSpots: [FrequentSpot] = []
     @Published private(set) var rideRecords: [RideRecord] = []
     @Published private(set) var logs: [DiagnosticLogEntry] = []
     @Published var preferences: TrackingPreferences = TrackingPreferences() {
@@ -21,9 +22,11 @@ final class LocalStore: ObservableObject {
     }
 
     private let baseDirectory: URL
+    private let photosDirectory: URL
     private let vehiclesURL: URL
     private let activeVehicleURL: URL
     private let parkingURL: URL
+    private let frequentSpotsURL: URL
     private let ridesURL: URL
     private let logsURL: URL
     private let preferencesURL: URL
@@ -36,12 +39,16 @@ final class LocalStore: ObservableObject {
         let fm = FileManager.default
         let root = customDirectory ?? (fm.urls(for: .applicationSupportDirectory, in: .userDomainMask).first ?? fm.temporaryDirectory)
             .appendingPathComponent("TLKeyData", isDirectory: true)
+        let photosDir = root.appendingPathComponent("ParkingPhotos", isDirectory: true)
         try? fm.createDirectory(at: root, withIntermediateDirectories: true)
+        try? fm.createDirectory(at: photosDir, withIntermediateDirectories: true)
 
         self.baseDirectory = root
+        self.photosDirectory = photosDir
         self.vehiclesURL = root.appendingPathComponent("vehicles.json")
         self.activeVehicleURL = root.appendingPathComponent("active_vehicle.json")
         self.parkingURL = root.appendingPathComponent("parking_records.json")
+        self.frequentSpotsURL = root.appendingPathComponent("frequent_spots.json")
         self.ridesURL = root.appendingPathComponent("ride_records.json")
         self.logsURL = root.appendingPathComponent("diagnostic_logs.json")
         self.preferencesURL = root.appendingPathComponent("preferences.json")
@@ -162,7 +169,11 @@ final class LocalStore: ObservableObject {
 
         parkingRecords.insert(record, at: 0)
         if parkingRecords.count > maxParkingCount {
+            let evicted = Array(parkingRecords.dropFirst(maxParkingCount))
             parkingRecords = Array(parkingRecords.prefix(maxParkingCount))
+            for old in evicted {
+                deletePhotoFileIfUnreferenced(old.photoFilename)
+            }
         }
         saveJSON(parkingRecords, to: parkingURL)
         return .inserted(record)
@@ -211,6 +222,16 @@ final class LocalStore: ObservableObject {
         if !incoming.note.isEmpty {
             merged.note = incoming.note
         }
+        if !incoming.quickTags.isEmpty {
+            var combined = merged.quickTags
+            for tag in incoming.quickTags where !combined.contains(tag) {
+                combined.append(tag)
+            }
+            merged.quickTags = combined
+        }
+        if let incomingPhoto = incoming.photoFilename, !incomingPhoto.isEmpty {
+            merged.photoFilename = incomingPhoto
+        }
         if merged.rideId == nil, let rId = incoming.rideId {
             merged.rideId = rId
             merged.rideDistanceMeters = incoming.rideDistanceMeters
@@ -257,14 +278,131 @@ final class LocalStore: ObservableObject {
         saveJSON(parkingRecords, to: parkingURL)
     }
 
+    func toggleParkingQuickTag(id: UUID, tag: ParkingQuickTag) {
+        guard let index = parkingRecords.firstIndex(where: { $0.id == id }) else { return }
+        let raw = tag.rawValue
+        if let pos = parkingRecords[index].quickTags.firstIndex(of: raw) {
+            parkingRecords[index].quickTags.remove(at: pos)
+        } else {
+            parkingRecords[index].quickTags.append(raw)
+        }
+        saveJSON(parkingRecords, to: parkingURL)
+    }
+
+    // MARK: - 车位实景照本地存取
+
+    func parkingPhotoURL(for record: ParkingRecord) -> URL? {
+        guard let name = record.photoFilename, !name.isEmpty else { return nil }
+        let url = photosDirectory.appendingPathComponent(name)
+        return FileManager.default.fileExists(atPath: url.path) ? url : nil
+    }
+
+    func saveParkingPhoto(recordId: UUID, jpegData: Data) {
+        guard let index = parkingRecords.firstIndex(where: { $0.id == recordId }) else { return }
+        let oldFilename = parkingRecords[index].photoFilename
+        let filename = "spot-\(recordId.uuidString).jpg"
+        let dest = photosDirectory.appendingPathComponent(filename)
+        try? FileManager.default.createDirectory(at: photosDirectory, withIntermediateDirectories: true)
+        try? jpegData.write(to: dest, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        parkingRecords[index].photoFilename = filename
+        saveJSON(parkingRecords, to: parkingURL)
+        if let oldFilename, oldFilename != filename {
+            deletePhotoFileIfUnreferenced(oldFilename)
+        }
+    }
+
+    func removeParkingPhoto(recordId: UUID) {
+        guard let index = parkingRecords.firstIndex(where: { $0.id == recordId }) else { return }
+        let oldFilename = parkingRecords[index].photoFilename
+        parkingRecords[index].photoFilename = nil
+        saveJSON(parkingRecords, to: parkingURL)
+        deletePhotoFileIfUnreferenced(oldFilename)
+    }
+
+    private func deletePhotoFileIfUnreferenced(_ filename: String?) {
+        guard let filename, !filename.isEmpty else { return }
+        let stillUsed = parkingRecords.contains { $0.photoFilename == filename }
+        guard !stillUsed else { return }
+        let url = photosDirectory.appendingPathComponent(filename)
+        try? FileManager.default.removeItem(at: url)
+    }
+
+    // MARK: - 常停熟地自动记忆（标记一次，后续 65 米内自动识别）
+
+    func matchedFrequentSpot(wgsLatitude: Double, wgsLongitude: Double) -> FrequentSpot? {
+        var bestSpot: FrequentSpot?
+        var bestDist = Double.greatestFiniteMagnitude
+        for spot in frequentSpots {
+            let dist = CoordinateConverter.distanceMeters(
+                lat1: wgsLatitude, lon1: wgsLongitude,
+                lat2: spot.wgsLatitude, lon2: spot.wgsLongitude
+            )
+            if dist <= spot.radiusMeters && dist < bestDist {
+                bestDist = dist
+                bestSpot = spot
+            }
+        }
+        return bestSpot
+    }
+
+    func matchedFrequentSpot(for record: ParkingRecord) -> FrequentSpot? {
+        matchedFrequentSpot(wgsLatitude: record.wgsLatitude, wgsLongitude: record.wgsLongitude)
+    }
+
+    @discardableResult
+    func upsertFrequentSpot(
+        name: String,
+        icon: String,
+        wgsLatitude: Double,
+        wgsLongitude: Double,
+        radiusMeters: Double = 65.0
+    ) -> FrequentSpot {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let finalName = trimmed.isEmpty ? "常停点" : trimmed
+        // 若当前坐标已在某个已有熟地范围内，直接原地更新它的名称和图标，避免同一地点叠出多个熟地
+        if let existing = matchedFrequentSpot(wgsLatitude: wgsLatitude, wgsLongitude: wgsLongitude),
+           let idx = frequentSpots.firstIndex(where: { $0.id == existing.id }) {
+            frequentSpots[idx].name = finalName
+            frequentSpots[idx].icon = icon
+            frequentSpots[idx].wgsLatitude = wgsLatitude
+            frequentSpots[idx].wgsLongitude = wgsLongitude
+            frequentSpots[idx].radiusMeters = radiusMeters
+            saveJSON(frequentSpots, to: frequentSpotsURL)
+            return frequentSpots[idx]
+        }
+
+        let created = FrequentSpot(
+            name: finalName,
+            icon: icon,
+            wgsLatitude: wgsLatitude,
+            wgsLongitude: wgsLongitude,
+            radiusMeters: radiusMeters
+        )
+        frequentSpots.insert(created, at: 0)
+        saveJSON(frequentSpots, to: frequentSpotsURL)
+        return created
+    }
+
+    func deleteFrequentSpot(id: UUID) {
+        frequentSpots.removeAll { $0.id == id }
+        saveJSON(frequentSpots, to: frequentSpotsURL)
+    }
+
     func deleteParkingRecord(id: UUID) {
+        let target = parkingRecords.first { $0.id == id }
         parkingRecords.removeAll { $0.id == id }
         saveJSON(parkingRecords, to: parkingURL)
+        deletePhotoFileIfUnreferenced(target?.photoFilename)
     }
 
     func clearAllParkingRecords() {
         parkingRecords.removeAll()
         saveJSON(parkingRecords, to: parkingURL)
+        if let files = try? FileManager.default.contentsOfDirectory(at: photosDirectory, includingPropertiesForKeys: nil) {
+            for f in files {
+                try? FileManager.default.removeItem(at: f)
+            }
+        }
     }
 
     func addRideRecord(_ record: RideRecord) {
@@ -311,12 +449,14 @@ final class LocalStore: ObservableObject {
         struct BackupPayload: Codable {
             let exportedAt: Date
             let vehicles: [Vehicle]
+            let frequentSpots: [FrequentSpot]
             let parkingRecords: [ParkingRecord]
             let rideRecords: [RideRecord]
         }
         let payload = BackupPayload(
             exportedAt: Date(),
             vehicles: vehicles,
+            frequentSpots: frequentSpots,
             parkingRecords: parkingRecords,
             rideRecords: rideRecords
         )
@@ -336,6 +476,7 @@ final class LocalStore: ObservableObject {
         vehicles = loadJSON([Vehicle].self, from: vehiclesURL) ?? []
         activeVehicleId = loadJSON(String.self, from: activeVehicleURL) ?? vehicles.first?.id
         parkingRecords = loadJSON([ParkingRecord].self, from: parkingURL) ?? []
+        frequentSpots = loadJSON([FrequentSpot].self, from: frequentSpotsURL) ?? []
         rideRecords = loadJSON([RideRecord].self, from: ridesURL) ?? []
         logs = loadJSON([DiagnosticLogEntry].self, from: logsURL) ?? []
         if let savedPrefs = loadJSON(TrackingPreferences.self, from: preferencesURL) {

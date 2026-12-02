@@ -55,6 +55,7 @@
 		B20000000000000000000005 /* WidgetKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = B10000000000000000000006 /* WidgetKit.framework */; };
 		B20000000000000000000006 /* SwiftUI.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = B10000000000000000000007 /* SwiftUI.framework */; };
 		B20000000000000000000007 /* TLKeyWidgetExtension.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = B10000000000000000000003 /* TLKeyWidgetExtension.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		B20000000000000000000008 /* ParkingPhotoComponents.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000008 /* ParkingPhotoComponents.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -141,6 +142,7 @@
 		B10000000000000000000005 /* RideLiveActivityWidget.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RideLiveActivityWidget.swift; sourceTree = "<group>"; };
 		B10000000000000000000006 /* WidgetKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = WidgetKit.framework; path = System/Library/Frameworks/WidgetKit.framework; sourceTree = SDKROOT; };
 		B10000000000000000000007 /* SwiftUI.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = SwiftUI.framework; path = System/Library/Frameworks/SwiftUI.framework; sourceTree = SDKROOT; };
+		B10000000000000000000008 /* ParkingPhotoComponents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ParkingPhotoComponents.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -284,6 +286,7 @@
 				B9A16550852A438ABACFF889 /* LoginSheetView.swift */,
 				4CC9C1AD73A1455B14C9F857 /* MainTabView.swift */,
 				BCD7D9FC7C833C7982408419 /* ParkingHistoryView.swift */,
+				B10000000000000000000008 /* ParkingPhotoComponents.swift */,
 				7B76B6EC495900DFBEC809B4 /* RideDetailMapView.swift */,
 				4877E4C91F4E8C95C52E2815 /* RideListView.swift */,
 				ECA6943DB26CE538498354B2 /* SettingsDiagnosticsView.swift */,
@@ -515,6 +518,7 @@
 				88A30B16EBE2DA3A0517C766 /* LoginSheetView.swift in Sources */,
 				25FC1B458F676D7DE913D178 /* MainTabView.swift in Sources */,
 				03B18CBCF010490E882591CC /* ParkingHistoryView.swift in Sources */,
+				B20000000000000000000008 /* ParkingPhotoComponents.swift in Sources */,
 				889413BBAD9438163DA14482 /* RideDetailMapView.swift in Sources */,
 				1DB61A4A04B825CEC138724F /* RideListView.swift in Sources */,
 				8E2B597896E95580B457AE42 /* SettingsDiagnosticsView.swift in Sources */,

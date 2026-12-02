@@ -141,6 +141,69 @@ final class RideTrackerLogicTests: XCTestCase {
         XCTAssertEqual(decoded.minRideDistanceMeters, 80)
     }
 
+    // 7. 验证常停熟地 65 米自动识别、原地更新不重复、以及快捷标签与实景照清理逻辑
+    @MainActor
+    func testFrequentSpotAutoRecognitionAndPhotoCleanup() throws {
+        let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent("TLKeyTests-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let store = LocalStore(customDirectory: tempDir)
+        let spot = store.upsertFrequentSpot(
+            name: "家",
+            icon: "house.fill",
+            wgsLatitude: 22.54000,
+            wgsLongitude: 113.94000
+        )
+        XCTAssertEqual(store.frequentSpots.count, 1)
+        XCTAssertEqual(spot.name, "家")
+
+        // 在同一车棚偏移 25 米处停放，应自动认出「家」
+        let nearRecord = ParkingRecord(
+            id: UUID(),
+            vehicleId: "car-1",
+            vehicleName: "台铃妙恋",
+            timestamp: Date(),
+            wgsLatitude: 22.54020,
+            wgsLongitude: 113.94005,
+            gcjLatitude: 22.53740,
+            gcjLongitude: 113.94485,
+            horizontalAccuracy: 10,
+            address: "粤海街道某小区车棚",
+            addressPending: false,
+            trigger: .bleDisconnected,
+            note: "",
+            rideId: nil,
+            rideDistanceMeters: 1200
+        )
+        store.addParkingRecord(nearRecord)
+        XCTAssertEqual(store.matchedFrequentSpot(for: nearRecord)?.name, "家")
+
+        // 在同一位置修改熟地名，应原地覆盖而非新增重复熟地
+        store.upsertFrequentSpot(
+            name: "家楼下车棚",
+            icon: "house.fill",
+            wgsLatitude: 22.54015,
+            wgsLongitude: 113.94002
+        )
+        XCTAssertEqual(store.frequentSpots.count, 1)
+        XCTAssertEqual(store.matchedFrequentSpot(for: nearRecord)?.name, "家楼下车棚")
+
+        // 距离 300 米外的陌生商场不应误匹配为「家」
+        XCTAssertNil(store.matchedFrequentSpot(wgsLatitude: 22.54300, wgsLongitude: 113.94000))
+
+        // 测试快捷状态标签与照片磁盘文件自动回收
+        store.toggleParkingQuickTag(id: nearRecord.id, tag: .charging)
+        XCTAssertTrue(store.parkingRecords[0].isChargingTagged)
+
+        let dummyJPEG = Data([0xFF, 0xD8, 0xFF, 0xD9])
+        store.saveParkingPhoto(recordId: nearRecord.id, jpegData: dummyJPEG)
+        let savedPhotoURL = try XCTUnwrap(store.parkingPhotoURL(for: store.parkingRecords[0]))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: savedPhotoURL.path))
+
+        store.deleteParkingRecord(id: nearRecord.id)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: savedPhotoURL.path), "删除停车记录时应自动清理磁盘上的实景照片")
+    }
+
     private func makePoint(lat: Double, lon: Double, speedMps: Double, offsetSec: TimeInterval, base: Date) -> RideTrackPoint {
         let gcj = CoordinateConverter.wgs84ToGcj02(latitude: lat, longitude: lon)
         return RideTrackPoint(

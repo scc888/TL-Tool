@@ -27,9 +27,13 @@ final class NotificationService: ObservableObject {
         }
     }
 
-    func sendParkingRecordedNotification(record: ParkingRecord) {
+    func sendParkingRecordedNotification(record: ParkingRecord, matchedSpotName: String? = nil) {
         let content = UNMutableNotificationContent()
-        content.title = "🛵 已记录\(record.vehicleName)停放位置"
+        if let spotName = matchedSpotName, !spotName.isEmpty {
+            content.title = "🛵 已停放于「\(spotName)」"
+        } else {
+            content.title = "🛵 已记录\(record.vehicleName)停放位置"
+        }
 
         let formatter = DateFormatter()
         formatter.dateFormat = "HH:mm"
