@@ -1,0 +1,93 @@
+name: Build Unsigned IPA (Sideloadly)
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-ipa:
+    name: Build TLKey IPA on macOS
+    runs-on: macos-15
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Show Xcode version
+        run: xcodebuild -version
+
+      - name: Build Release App (Unsigned)
+        run: |
+          xcodebuild clean build \
+            -project TLKey.xcodeproj \
+            -scheme TLKey \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination "generic/platform=iOS" \
+            -derivedDataPath "$RUNNER_TEMP/DerivedData" \
+            CODE_SIGN_STYLE=Manual \
+            DEVELOPMENT_TEAM="" \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGNING_ALLOWED=NO
+
+      - name: Package IPA files for Sideloadly
+        run: |
+          set -euo pipefail
+          APP_PATH="$RUNNER_TEMP/DerivedData/Build/Products/Release-iphoneos/TLKey.app"
+          test -d "$APP_PATH"
+
+          mkdir -p "$RUNNER_TEMP/dist"
+
+          # 1. 完整版 IPA（含骑行灵动岛与锁屏实时看板扩展）
+          rm -rf "$RUNNER_TEMP/work_full"
+          mkdir -p "$RUNNER_TEMP/work_full/Payload"
+          cp -R "$APP_PATH" "$RUNNER_TEMP/work_full/Payload/TLKey.app"
+          if [ -d "$RUNNER_TEMP/work_full/Payload/TLKey.app/PlugIns/TLKeyWidgetExtension.appex" ]; then
+            codesign --force --sign - --timestamp=none "$RUNNER_TEMP/work_full/Payload/TLKey.app/PlugIns/TLKeyWidgetExtension.appex"
+          fi
+          codesign --force --sign - --timestamp=none "$RUNNER_TEMP/work_full/Payload/TLKey.app"
+          (
+            cd "$RUNNER_TEMP/work_full"
+            zip -qry "$RUNNER_TEMP/dist/TLKey.ipa" Payload
+          )
+
+          # 2. 精简版 IPA（无灵动岛扩展，仅占 1 个免费 Apple ID 名额）
+          rm -rf "$RUNNER_TEMP/work_lite"
+          mkdir -p "$RUNNER_TEMP/work_lite/Payload"
+          cp -R "$APP_PATH" "$RUNNER_TEMP/work_lite/Payload/TLKey.app"
+          rm -rf "$RUNNER_TEMP/work_lite/Payload/TLKey.app/PlugIns"
+          codesign --force --sign - --timestamp=none "$RUNNER_TEMP/work_lite/Payload/TLKey.app"
+          (
+            cd "$RUNNER_TEMP/work_lite"
+            zip -qry "$RUNNER_TEMP/dist/TLKey-NoWidget.ipa" Payload
+          )
+
+          ls -lh "$RUNNER_TEMP/dist"
+
+      - name: Upload IPA Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: TLKey-iOS-IPA
+          path: ${{ runner.temp }}/dist/*.ipa
+          retention-days: 30
+
+      - name: Publish IPA to GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest-build
+          name: "妙恋钥匙 iOS 安装包 (Sideloadly 直装版)"
+          body: |
+            由 GitHub Actions 自动编译生成的未签名真机安装包（适用于 **Sideloadly / AltStore / SideStore** 自签安装）：
+            - **`TLKey.ipa`（推荐）**：完整版，包含主程序 + 骑行灵动岛与锁屏实时看板组件（在 Sideloadly 的 `Advanced Options` 中取消勾选 `Remove App Extensions` 即可保留灵动岛）。
+            - **`TLKey-NoWidget.ipa`**：无灵动岛扩展版，仅占用 1 个免费 Apple ID 的 App ID 额度。
+          prerelease: false
+          make_latest: true
+          files: |
+            ${{ runner.temp }}/dist/TLKey.ipa
+            ${{ runner.temp }}/dist/TLKey-NoWidget.ipa
